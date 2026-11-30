@@ -14,15 +14,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # v6 起跑在 Node 24 运行时（v4 是 Node 20，已被 GitHub 停用）
+      - uses: actions/checkout@v6
 
       # tag 与 manifest.json 版本必须一致，防止资产和源码对不上
       - name: Check version
         run: node scripts/version-guard.mjs
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install
@@ -36,7 +37,7 @@ jobs:
 
       # 生成构建溯源证明，用户可 `gh attestation verify main.js --repo Ds767/gd-card`
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             main.js
