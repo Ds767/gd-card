@@ -152,14 +152,18 @@ export class BatchRenameModal extends Modal {
     this.close();
     let ok = 0;
     let fail = 0;
-    for (const it of picked) {
+    // 每改一个都要走一次双链更新，几百张时会明显看到“没反应”，给个实时进度
+    const progress = new Notice(`GDCard：正在重命名 0/${picked.length}`, 0);
+    for (let i = 0; i < picked.length; i++) {
       try {
-        await this.app.fileManager.renameFile(it.file, it.targetPath);
+        await this.app.fileManager.renameFile(picked[i].file, picked[i].targetPath);
         ok++;
       } catch {
         fail++;
       }
+      progress.setMessage(`GDCard：正在重命名 ${i + 1}/${picked.length}`);
     }
+    progress.hide();
     new Notice(
       `GDCard：已重命名 ${ok} 张卡片` + (fail ? `，${fail} 张失败（多为同名冲突，再跑一次即可）` : "")
     );

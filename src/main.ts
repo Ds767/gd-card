@@ -48,6 +48,8 @@ class CardBlock extends MarkdownRenderChild {
   private cardEl!: HTMLElement;
   private dirty = false;
   private saveTimer: number | null = null;
+  /** 有改动但还没读回 data 的元素：读取延后到保存时，避免每敲一个字符就量一次布局 */
+  private pending = new Set<HTMLElement>();
 
   constructor(
     private plugin: GDCardPlugin,
@@ -71,21 +73,35 @@ class CardBlock extends MarkdownRenderChild {
     this.registerDomEvent(this.cardEl, "blur", (e) => this.onBlur(e), { capture: true });
     // 实时预览下别让编辑器把卡片里的点击当成移动光标
     this.registerDomEvent(this.cardEl, "mousedown", (e) => e.stopPropagation());
+
+    // 手机切后台前强制存一次：iOS 上点卡片外面不一定触发 blur，
+    // 只靠焦点守卫可能让改动一直留在内存里
+    const flush = (): void => {
+      this.applyPending();
+      void this.save(true, true);
+    };
+    this.registerDomEvent(document, "visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
+    this.registerDomEvent(window, "pagehide", flush);
   }
 
   onunload(): void {
     if (this.saveTimer) window.clearTimeout(this.saveTimer);
-    void this.save(true);
+    this.applyPending();
+    void this.save(true, true);
   }
 
   /* ---------------- 渲染 ---------------- */
 
   private render(): void {
+    this.pending.clear(); // 旧节点马上要被替换，攒着的引用已经失效
     mountHTML(this.cardEl, cardHTML(this.data, this.plugin.settings, true));
     refreshWeak(this.cardEl);
   }
 
   private commit(): void {
+    this.applyPending();
     this.render();
     this.dirty = true;
     void this.save();
@@ -101,10 +117,11 @@ class CardBlock extends MarkdownRenderChild {
     }, ms);
   }
 
-  private async save(silent = false): Promise<void> {
+  private async save(silent = false, force = false): Promise<void> {
     if (!this.dirty) return;
     // 光标还在卡片里就不写盘：写文件会让 Obsidian 重渲染这个块，正在打的字会丢焦点
-    if (this.cardEl.isConnected && this.cardEl.contains(document.activeElement)) return;
+    if (!force && this.cardEl.isConnected && this.cardEl.contains(document.activeElement)) return;
+    this.applyPending();
     this.dirty = false;
     const body = serializeCard(this.data, this.plugin.settings);
     if (body === this.raw) return;
@@ -131,11 +148,32 @@ class CardBlock extends MarkdownRenderChild {
 
   /* ---------------- 输入 ---------------- */
 
+  /**
+   * 输入时只记账，不立刻读文本。
+   * 读块级字段要用 innerText，那会逼浏览器先算一次布局；每敲一个字符算一次，
+   * 手机上长笔记里就是可感知的输入延迟。统一挪到保存 / 失焦时读（见 applyPending）。
+   */
   private onInput(evt: Event): void {
-    const el = evt.target as HTMLElement;
+    const el = evt.target as HTMLElement | null;
     if (!el || !el.dataset) return;
     const ds = el.dataset;
+    if (ds.attr === undefined && ds.bal === undefined && !ds.field) return;
 
+    this.pending.add(el);
+    this.dirty = true;
+    refreshWeak(this.cardEl); // 只读 textContent，不触发回流
+    this.scheduleSave();
+  }
+
+  /** 把攒着的改动读回 data。调用点：保存前、整卡重渲染前、页面隐藏前 */
+  private applyPending(): void {
+    if (!this.pending.size) return;
+    for (const el of this.pending) this.readInto(el);
+    this.pending.clear();
+  }
+
+  private readInto(el: HTMLElement): void {
+    const ds = el.dataset;
     if (ds.attr !== undefined && el.classList.contains("gd-v")) {
       const k = ds.attr;
       const v = readText(el);
@@ -149,10 +187,6 @@ class CardBlock extends MarkdownRenderChild {
       if (f === "owner") v = v.replace(/^@/, "");
       (this.data as unknown as Record<string, unknown>)[f] = v;
     }
-
-    this.dirty = true;
-    refreshWeak(this.cardEl);
-    this.scheduleSave();
   }
 
   private onBlur(evt: Event): void {
@@ -163,6 +197,8 @@ class CardBlock extends MarkdownRenderChild {
     if (el.classList.contains("gd-rich")) {
       const raw = (el.innerText || "").replace(/[ \t]+\n/g, "\n").trim();
       this.data.synergy = raw;
+      // 已经写进 data 了；下面要换成富文本，再从 DOM 读回来会把 [[ ]] 丢掉
+      this.pending.delete(el);
       el.removeAttribute("contenteditable");
       mountHTML(el, raw ? richHTML(raw) : "");
       el.dataset.linkedit = "1";

@@ -131,13 +131,13 @@ note: 战五渣DPS没有5很合理
 ````
 
 You can edit the YAML directly — the card re-renders when you switch back to reading
-view. `sample/卡片/` contains five example cards you can copy into a vault.
 
 ## Known limitations
 
 - **Reading view is recommended.** It also works in live preview, but the editor
   occasionally steals focus; the card stops `mousedown` propagation, which covers
-  most cases.
+  most cases. On mobile the tap path is not verified yet — `mousedown` does not fire
+  for touch, so a tap may still switch the note into edit mode.
 - **Save timing**: typing only changes memory; the note is written when focus leaves
   the whole card. That is deliberate — re-rendering mid-typing would drop the caret.
   Give Obsidian a moment (or click elsewhere) before force-quitting.
@@ -167,6 +167,21 @@ src/main.ts         plugin entry, card interaction, settings tab, new card
 src/library.ts      card library modal
 src/prompt.ts       small modal for custom field names
 ```
+
+### Versioning
+
+Every finalized change gets its own version bump; only debugging that same change does
+not bump again. Use the script so `manifest.json`, `package.json`, `versions.json` and
+`package-lock.json` stay in sync:
+
+```bash
+npm run bump            # patch: 0.3.3 -> 0.3.4
+npm run bump -- minor   # 0.3.3 -> 0.4.0
+npm run bump -- 1.0.0   # explicit
+```
+
+CI checks the release tag against `manifest.json` (`scripts/version-guard.mjs`), so a
+mismatched tag fails the build instead of publishing stale assets.
 
 ## License
 
@@ -285,11 +300,10 @@ note: 战五渣DPS没有5很合理
 ````
 
 也可以直接在源码里手改，改完回到阅读视图就是新卡片。
-`sample/卡片/` 里有 5 张示例卡，想先看看效果可以把这个文件夹复制进仓库。
 
 ## 已知限制
 
-- **建议在阅读视图（Reading view）里用**。实时预览下虽然也能点，但 Obsidian 的编辑器偶尔会抢焦点；卡片内已经拦截了 mousedown 冒泡，多数情况正常。
+- **建议在阅读视图（Reading view）里用**。实时预览下虽然也能点，但 Obsidian 的编辑器偶尔会抢焦点；卡片内已经拦截了 mousedown 冒泡，多数情况正常。**手机端尚未实测**：touch 事件不会触发 mousedown，点卡片有可能仍被切成编辑模式，等真机验证后再决定是补 `touchstart` 拦截还是改成「长按编辑」。
 - **保存时机**：输入时只改内存，**焦点离开整张卡片**才写回文件。这样做是为了不在打字途中重渲染、丢光标。所以改完别立刻强退 Obsidian，先点一下别处。
 - **改名是手动的**：用命令 `GDCard: 批量按标题重命名所有卡片`（带确认列表），或在文件树里直接重命名。改卡片标题不会自动动文件。
 - **批量改名的作用域**：只处理「卡片存放目录」里、并且正文含 ` ```gdcard ` 代码块的笔记。目录外的文档、目录里没有卡片块的普通笔记都会被跳过，不会误改。
@@ -316,6 +330,19 @@ src/main.ts     插件入口、卡片交互、设置页、新建卡片
 src/library.ts  卡片库弹窗
 src/prompt.ts   自定义字段名的小弹窗
 ````
+
+### 版本号
+
+一处改动落定就升一次版本；同一处改动后续的 debug 不再升。用脚本一次改完四个文件：
+
+```bash
+npm run bump            # 补丁位 +1：0.3.3 → 0.3.4
+npm run bump -- minor   # 次版本 +1：0.3.3 → 0.4.0
+npm run bump -- 1.0.0   # 直接指定
+```
+
+推上去的 tag 会由 `.github/workflows/release.yml` 用 `scripts/version-guard.mjs` 与
+`manifest.json` 比对，对不上直接构建失败，避免资产和源码版本错位。
 
 ## 许可证
 

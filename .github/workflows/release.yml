@@ -16,6 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # tag 与 manifest.json 版本必须一致，防止资产和源码对不上
+      - name: Check version
+        run: node scripts/version-guard.mjs
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
